@@ -1,0 +1,5 @@
+<resources>
+ <string name="app_name">背完就玩</string>
+ <string name="accessibility_name">背完就玩 · 专注拦截 V2</string>
+ <string name="accessibility_description">仅在你开启专注且选择受限应用后使用窗口事件包名与系统窗口编号、类型、焦点识别前台。Android 要求声明窗口访问能力；本软件不请求其他应用根节点或遍历节点，并对这些应用显示专注提示页；显示失败时才尝试返回桌面，提供返回桌面、学习与应急退出入口。不读取页面文字、其他应用窗口内容、聊天或输入文字。你可随时在系统设置关闭服务，电话、系统服务和紧急功能不受限制。</string>
+</resources>
