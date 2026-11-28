@@ -232,7 +232,7 @@ class FocusRepository(private val context:Context) {
  @Synchronized fun start(p:DailyProgress):String {
   val current=flow.value
   if(current.session.active)return "已有专注任务"
-  if(!context.packageControl.authorized())return "专注未开始：请启动 Shizuku 并授权背完就玩。"
+  if(!context.packageControl.authorized())return "专注未开始：请在设置完成本机无线调试配对。"
   if(lastResult?.progress!=p || !VerificationPolicy.fresh(System.currentTimeMillis(),p.checkedAt,SystemClock.elapsedRealtime(),receiptElapsed) || p.day!=deviceDay())return "当日验证已过期或不属于本次授权，请重新同步。"
   if(!FocusRules.valid(p))return "今日任务总量须大于零且数据有效，请在墨墨初始化并自动同步。"
   if(p.finished>=p.total)return "今日学习任务已完成，无需开始限制。"
@@ -389,7 +389,7 @@ class FocusRepository(private val context:Context) {
  }
  @Synchronized fun diagnosticText():String = buildString {
   val s=flow.value
-  appendLine("背完就玩 0.2.25 / V2.1 · 脱敏诊断")
+  appendLine("背完就玩 0.2.28 / V2.1 · 脱敏诊断")
   appendLine("Android API=${android.os.Build.VERSION.SDK_INT}")
   appendLine("active=${s.session.active} recovery=${s.session.recovery} restrictedCount=${s.session.restricted.size} goal=${FocusRules.target(s.session)}")
   appendLine("authorized=${accessibilityEnabled()} connected=${s.serviceConnected} lastEventAt=${s.lastEventAt}")

@@ -14,7 +14,9 @@ import android.os.Bundle
 class ComponentSmokeInstrumentation:Instrumentation(){
  private var probeOnly = false
  private var systemFocus = false
+ private var localPairing:Bundle? = null
  override fun onStart(){
+  localPairing?.let{testLocalPairing(it);return}
   if(systemFocus){testSelectedPackageControl();return}
   if (probeOnly) {
    runSuspensionProbe()
@@ -160,5 +162,69 @@ class ComponentSmokeInstrumentation:Instrumentation(){
   val end=android.os.SystemClock.elapsedRealtime()+timeout
   while(!condition()){check(android.os.SystemClock.elapsedRealtime()<end){"等待授权或系统包状态超时"};Thread.sleep(150)}
  }
- override fun onCreate(arguments:Bundle?){super.onCreate(arguments);probeOnly=arguments?.getString("probe")=="system";systemFocus=arguments?.getString("probe")=="selected";start()}
+ private fun testLocalPairing(args:Bundle) {
+  val result=Bundle()
+  var step="initialization"
+  try {
+   val ctx=targetContext
+   waitUntil { runCatching { ctx.packageControl }.isSuccess }
+   val local=ctx.packageControl.local
+   val fixture="com.focusword.smoketest"
+   fun suspended()=ctx.packageManager.getApplicationInfo(fixture,0).flags and android.content.pm.ApplicationInfo.FLAG_SUSPENDED != 0
+   check(!suspended())
+   val automation=getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+   fun shellOutput(command:String):String {
+    val descriptor=automation.executeShellCommand(command)
+    return android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
+   }
+   fun launchFixture()=shellOutput("am start --user current -W -n $fixture/.MainActivity")
+   kotlinx.coroutines.runBlocking {
+    val code=args.getString("pin")
+    if(code==null) {
+     step="reconnect with the authorization granted in the app"
+     local.reconnect()
+    } else {
+     step="authorize this test application with the Android system pairing dialog"
+     local.connect(requireNotNull(args.getString("pair")).toInt(),code,requireNotNull(args.getString("connect")).toInt())
+    }
+    step="suspend"
+    try {
+     local.setSuspended(fixture,true)
+     waitUntil(3000){suspended()}
+     repeat(2) {
+      step="verify blocked launch ${it+1}"
+      val output=launchFixture()
+      check(output.contains("SuspendedAppActivity") || (output.contains("Activity not started") &&
+       shellOutput("dumpsys activity activities android").lineSequence().any {
+        "ResumedActivity" in it && "SuspendedAppActivity" in it
+       })){"Android did not report a system suspension screen"}
+     }
+    } finally {
+     if(suspended()) {
+      val previousStep=step
+      step="restore"
+      local.setSuspended(fixture,false)
+      waitUntil(3000){!suspended()}
+      step=previousStep
+     }
+    }
+    step="verify restored launch"
+    check(launchFixture().contains("$fixture/.MainActivity")){"Test application launch was not confirmed after recovery"}
+   }
+   result.putString("stream","PASS local reconnection, two blocked launches and restored launch; Shizuku service not used by test")
+   finish(-1,result)
+  } catch(e:Exception){
+   val clue = generateSequence<Throwable>(e){it.cause}.take(4).joinToString(" -> "){
+    it.javaClass.simpleName + " " + (it.message ?: "").replace(Regex("\\b[0-9]{6}\\b"),"[redacted]").take(180)
+   }
+   result.putString("stream","FAIL $step $clue");finish(0,result)
+  }
+ }
+ override fun onCreate(arguments:Bundle?){
+  super.onCreate(arguments)
+  probeOnly=arguments?.getString("probe")=="system"
+  systemFocus=arguments?.getString("probe")=="selected"
+  localPairing=arguments?.takeIf{it.getString("probe")=="local"}
+  start()
+ }
 }

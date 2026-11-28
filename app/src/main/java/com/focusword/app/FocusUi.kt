@@ -133,7 +133,7 @@ data class FocusUiActions(
    Text(if(s.session.active)"继续这一次专注" else "给学习留一点时间",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(top=18.dp))
    Text(suspension.text)
    var authNotice by remember { mutableStateOf("") }
-   if(!ready)TextButton(onClick={authNotice=control.authorize()}){Text("Shizuku 授权或重试")}
+   if(!ready)TextButton(onClick={authNotice=control.authorize()}){Text("检查授权或重试")}
    if(authNotice.isNotEmpty())Text(authNotice)
    Text(stateSubtitle,style=MaterialTheme.typography.bodyMedium,color=c.onSurfaceVariant,modifier=Modifier.padding(top=8.dp,bottom=20.dp))
    if(s.session.active){
@@ -216,7 +216,7 @@ data class FocusUiActions(
  LaunchedEffect(requestTokenEntry){if(requestTokenEntry)manageToken=true}
  LazyColumn(modifier.fillMaxSize(),contentPadding=PaddingValues(start=20.dp,end=20.dp,top=14.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
   item{PageHeading("设置","按你的节奏，安心专注。")}
-  item{FocusPanel{SuspensionProbePanel()}}
+  item{FocusPanel{LocalPairingPanel()}}
   item{FocusPanel{
    Text("外观",style=MaterialTheme.typography.titleMedium)
    Text("立即切换并自动保存，下次打开继续使用。",style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,modifier=Modifier.padding(top=6.dp,bottom=8.dp))
@@ -268,7 +268,7 @@ data class FocusUiActions(
    Spacer(Modifier.height(18.dp))
    FilledTonalButton(onClick=actions.emergency,enabled=s.session.active,shape=RoundedCornerShape(18.dp),colors=ButtonDefaults.filledTonalButtonColors(containerColor=c.errorContainer,contentColor=c.onErrorContainer),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text("应急退出")}
   }}
-  item{Text("背完就玩 0.2.25\n先把单词背好，再放心玩。",textAlign=TextAlign.Center,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,modifier=Modifier.fillMaxWidth().padding(vertical=12.dp))}
+  item{Text("背完就玩 0.2.27\n先把单词背好，再放心玩。",textAlign=TextAlign.Center,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant,modifier=Modifier.fillMaxWidth().padding(vertical=12.dp))}
  }
 }
 

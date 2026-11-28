@@ -20,6 +20,7 @@ class SystemSuspension(private val app: Context, private val sessions: Flow<Sess
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val changes = Channel<Unit>(Channel.CONFLATED)
     private val catalog = AppCatalog(app)
+    internal val local = LocalPackageControl(app)
     private val status = MutableStateFlow(PackageControl())
     val state = status.asStateFlow()
 
@@ -28,7 +29,7 @@ class SystemSuspension(private val app: Context, private val sessions: Flow<Sess
             for (ignored in changes) {
                 try { reconcile() } catch (e: Exception) {
                     status.value = PackageControl("系统暂停待处理：" + (e.message ?: "服务断开") +
-                        "。启动 Shizuku 后点「授权或重试」。")
+                        "。请在设置检查本机无线调试连接。")
                 }
             }
         }
@@ -44,13 +45,16 @@ class SystemSuspension(private val app: Context, private val sessions: Flow<Sess
 
     fun authorize(): String = try {
         when {
+            local.configured -> { retry(); "正在核对本机无线调试和系统暂停。" }
             !Shizuku.pingBinder() -> "请先打开 Shizuku 并启动服务。"
             !authorized() -> { Shizuku.requestPermission(964); "请在手机上允许背完就玩使用 Shizuku。" }
             else -> { retry(); "正在核对系统暂停状态。" }
         }
     } catch (_: Exception) { "无法连接 Shizuku，请重新启动后重试。" }
 
-    fun authorized() = runCatching { Shizuku.pingBinder() &&
+    fun authorized() = local.ready || shizukuAuthorized()
+
+    private fun shizukuAuthorized() = runCatching { Shizuku.pingBinder() &&
         Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED && Shizuku.getUid() == 2000
     }.getOrDefault(false)
 
@@ -74,11 +78,24 @@ class SystemSuspension(private val app: Context, private val sessions: Flow<Sess
         val target = sessionTargets()
         val previous = owned()
         if (target.isEmpty() && previous.isEmpty()) {
-            status.value = PackageControl("没有待恢复的系统暂停")
+            if (local.configured) {
+                local.reconnect()
+                status.value = PackageControl("本机无线调试已连接，可以开始专注")
+            } else {
+                status.value = PackageControl("尚未配对，请在设置连接本机无线调试")
+            }
             return
         }
-        check(authorized()) { "需要 Shizuku 授权，尚未确认当前限制或恢复结果" }
         status.value = PackageControl(if (target.isEmpty()) "正在恢复应用…" else "正在确认系统暂停…")
+        if (local.configured) {
+            val connected = runCatching { local.reconnect() }.isSuccess
+            if (connected) {
+                reconcilePackages(target,previous,local::setSuspended)
+                return
+            }
+            check(shizukuAuthorized()) { "本机无线调试未连接，请在设置更新连接端口后重试" }
+        }
+        check(shizukuAuthorized()) { "请在设置完成本机无线调试配对" }
         val args = Shizuku.UserServiceArgs(ComponentName(app, SuspensionProbeService::class.java))
             .tag("focus-package-control").processNameSuffix("package_control").daemon(false).version(2)
         val ready = CompletableDeferred<ISuspensionProbe>()
@@ -93,12 +110,20 @@ class SystemSuspension(private val app: Context, private val sessions: Flow<Sess
         try {
             Shizuku.bindUserService(args, connection)
             val service = withTimeout(10000) { ready.await() }
+            reconcilePackages(target,previous) { pkg, suspend -> service.changeSelectedPackage(pkg,suspend) }
+        } finally {
+            runCatching { Shizuku.unbindUserService(args, connection, true) }
+        }
+    }
+
+    private suspend fun reconcilePackages(target:Set<String>,previous:Set<String>,
+                                          setSuspended:suspend (String,Boolean)->Unit) {
             val safe = catalog.safeSelection(target)
             val errors = mutableListOf<String>()
             for (pkg in previous - safe) {
                 try {
                     if (suspended(pkg)) {
-                        service.changeSelectedPackage(pkg, false)
+                        setSuspended(pkg, false)
                         check(!suspended(pkg)) { "仍处于暂停状态" }
                     }
                     record(owned() - pkg)
@@ -110,7 +135,7 @@ class SystemSuspension(private val app: Context, private val sessions: Flow<Sess
                 try {
                     if (!suspended(pkg)) {
                         record(owned() + pkg)
-                        service.changeSelectedPackage(pkg, true)
+                        setSuspended(pkg, true)
                     }
                     check(suspended(pkg))
                 } catch (e: Exception) { errors.add("$pkg 暂停未确认") }
@@ -120,9 +145,6 @@ class SystemSuspension(private val app: Context, private val sessions: Flow<Sess
             if (sessionTargets() != target) { retry(); return }
             status.value = if (safe.isEmpty()) PackageControl("本次系统暂停已解除")
                 else PackageControl("系统已确认暂停 ${safe.size} 个所选应用", true)
-        } finally {
-            runCatching { Shizuku.unbindUserService(args, connection, true) }
-        }
     }
 }
 
